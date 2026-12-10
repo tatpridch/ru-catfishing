@@ -14,7 +14,8 @@ const config = {
     }),
     // Project Pages live under /game-designer; CI sets BASE_PATH, local dev = ''.
     paths: {
-      base: process.env.BASE_PATH || ''
+      base: process.env.BASE_PATH || '',
+      relative: false
     }
   }
 };

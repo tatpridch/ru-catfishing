@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { browser } from '$app/environment';
   import { base } from '$app/paths';
+  import posthog from 'posthog-js';
   import { DAYS, resolveDay, currentDay, fmtDate, todayIndex } from '$lib/days';
   import { computeStats } from '$lib/stats';
   import { submitResult, submitOpen, fetchAgg } from '$lib/api';
@@ -124,6 +125,17 @@
   // count an answer's Wikipedia article being opened (best-effort, anonymous)
   function openWiki() {
     submitOpen(dayIdx, i);
+    track('wikipedia_article_opened', { day: dayIdx, round: i + 1 });
+  }
+
+  // PostHog capture that is a no-op until posthog-js has been initialised (no token configured)
+  function track(event, props) {
+    if (browser && posthog.__loaded) posthog.capture(event, props);
+  }
+
+  // PostHog structured log line; no-op until posthog-js has been initialised (no token configured)
+  function log(level, message, attributes) {
+    if (browser && posthog.__loaded) posthog.logger[level](message, attributes);
   }
 
   function applyTheme(t) {
@@ -194,6 +206,8 @@
     } else {
       view = 'game';
       newPuzzle();
+      track('game_started', { day: dayIdx, is_today: isToday, is_future_preview: isFuture, puzzle_count: N });
+      log('info', 'game started', { day: dayIdx, is_today: isToday, puzzle_count: N });
     }
   }
 
@@ -313,6 +327,14 @@
   function reveal(result, label, typed = guess) {
     results[i] = result;
     guesses[i] = (typed || '').trim(); // '' = пропуск, иначе введённый игроком текст
+    track('puzzle_answered', {
+      day: dayIdx,
+      round: i + 1,
+      result,
+      skipped: !guesses[i],
+      difficulty: puzzle.difficulty || null,
+      is_today: isToday,
+    });
     revealed = true;
     revealLabel = label;
     revealTitle = b64decode(puzzle.reveal);
@@ -340,6 +362,7 @@
     results[i] = 'half';
     canClaim = false;
     save();
+    track('half_credit_claimed', { day: dayIdx, round: i + 1 });
   }
 
   // отзачёт: зеркало к claimRight — после автозачёта (win) игрок может отозвать
@@ -347,6 +370,7 @@
   function unclaim() {
     results[i] = 'lose';
     save();
+    track('win_revoked', { day: dayIdx, round: i + 1 });
   }
 
   // тир сложности показываем на экране ответа (не раньше — чтобы не подсказывать)
@@ -361,6 +385,16 @@
     } else {
       done = true;
       save();
+      track('game_completed', {
+        day: dayIdx,
+        score: points,
+        puzzle_count: N,
+        wins,
+        halves,
+        is_today: isToday,
+        is_woohoo: points >= WOOHOO,
+      });
+      log('info', 'game completed', { day: dayIdx, score: points, puzzle_count: N });
       goEnd();
     }
   }
@@ -406,6 +440,7 @@
     }
     if (!ok) ok = legacyCopy(txt); // fall back to the hidden-textarea copy
     if (ok) {
+      track('result_shared', { day: dayIdx, score: points, puzzle_count: N });
       copied = true;
       setTimeout(() => (copied = false), 1500);
     }
